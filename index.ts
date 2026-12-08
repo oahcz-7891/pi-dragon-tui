@@ -18,13 +18,13 @@
  * 因此 working 自动和边框同色。
  *
  * 输入框边框：
- * 默认 pi 的 editor 只画上下两条横线；FRAME_STYLE_DEFAULT = "rounded" 时
- * 在子类里把宽度减 2 交给基类渲染，再补上 │ 与 ╭╮╰╯，得到完整圆角盒子。
- * 想回到 pi 原生观感（只留上下两条横线、没有左右竖线）就设 "line"，
+ * 默认（"line"）保持 pi 原生观感：只画上下两条横线，没有左右竖线。
+ * 设 FRAME_STYLE_DEFAULT = "rounded" 时在子类里把宽度减 2 交给基类渲染，
+ * 再补上 │ 与 ╭╮╰╯，得到完整圆角盒子。
  * 也可以随时在 /dragon 菜单里（Frame style）切，写配置、重启仍生效。
  *
  * 输入框提示符：
- * 第一行行首画 `>` 或 `_`（默认 `>`），续行缩进按它的宽度自动对齐。
+ * 第一行行首画 `>` 或 `_`（默认隐藏），续行缩进按它的宽度自动对齐。
  * 在 /dragon 菜单里（Prompt glyph）切 / 关掉，同样写配置、重启仍生效。
  *
  * 输出染色（Output tint）：
@@ -88,7 +88,7 @@ import {
 // ─────────────────────────────── 配置 ───────────────────────────────
 
 /**
- * 默认边框颜色，6 位 hex。原方案 = 悟空金 #f0c674。
+ * 默认边框颜色，6 位 hex。默认 = 悟空金 #f0c674。
  *
  * 只是默认值：`/dragon` 菜单保存过选择时会被它覆盖（见 palette.ts）。
  */
@@ -190,7 +190,7 @@ const TPS_KEY = "dragon-tps";
  * 这里只是默认值：/dragon 菜单（Frame style）保存过选择时以存的为准；运行时切换即时生效，
  * 输入框与之后打开的弹框都会跟着变。
  */
-const FRAME_STYLE_DEFAULT: FrameStyle = "rounded";
+const FRAME_STYLE_DEFAULT: FrameStyle = "line";
 
 /**
  * 输入框行首提示符。`PROMPT_GLYPH_DEFAULT` 不是 "none" 时，第一行内容前画
@@ -203,7 +203,7 @@ const FRAME_STYLE_DEFAULT: FrameStyle = "rounded";
  * 颜色跟随边框（BORDER_HEX / `/dragon`），不单独配。
  */
 const PROMPT_LEAD = " ";
-const PROMPT_GLYPH_DEFAULT: PromptGlyph = ">";
+const PROMPT_GLYPH_DEFAULT: PromptGlyph = "none";
 
 /** 当前提示符：模块加载时读配置，被 /dragon 菜单改。 */
 let promptGlyph: PromptGlyph = readSavedPromptGlyph() ?? PROMPT_GLYPH_DEFAULT;
@@ -250,7 +250,7 @@ const ROUNDED_CONFIG: RoundedDialogsConfig = {
  *
  * 只影响折叠状态；展开（ctrl+T 摊开、或点单个块）时 pi 原生渲染完全不动。
  */
-const THINKING_MODE_DEFAULT: ThinkingMode = "line2";
+const THINKING_MODE_DEFAULT: ThinkingMode = "hidden";
 
 /**
  * 思考结束后追加在实时行末尾的提示（前面会自动留一个空格）。

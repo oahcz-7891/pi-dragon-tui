@@ -131,7 +131,7 @@ export class DragonMenu implements Component, Focusable {
 				id: "tint",
 				label: "Output tint",
 				description:
-					"Switch assistant markdown to the Claude-style layout (bold headings without `#`, no code fences or indent, `•` bullets, non-italic quotes) and tint it toward the border color: links, inline code, bullets, quotes, rules, plus a faint body wash. Syntax highlighting stays native.",
+					"Switch assistant markdown to a compact layout (bold headings without `#`, no code fences or indent, `•` bullets, non-italic quotes) and tint it toward the border color: links, inline code, bullets, quotes, rules, plus a faint body wash. Syntax highlighting stays native.",
 				currentValue: options.outputTint ? "on" : "off",
 				values: tintLabels,
 			},
