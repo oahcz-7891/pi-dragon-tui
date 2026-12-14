@@ -81,18 +81,50 @@ function readConfig(): Record<string, unknown> {
 }
 
 /**
- * 合并写入配置文件（保留其它字段，比如 borderHex）。
+ * 当前版本认识的配置键。写入时只保留这些键，别的（已下线功能的 outputTint、
+ * 手写残留等）会被丢掉，不会一直挂在文件里。
+ */
+const CONFIG_KEYS = ["borderHex", "thinkingMode", "frameStyle", "promptGlyph", "tps"] as const;
+
+/** 只保留当前版本的键（按固定顺序输出，方便看）。 */
+function keepKnownKeys(config: Record<string, unknown>): Record<string, unknown> {
+	const kept: Record<string, unknown> = {};
+	for (const key of CONFIG_KEYS) {
+		if (key in config) kept[key] = config[key];
+	}
+	return kept;
+}
+
+/** v0.1 的布尔 `collapsedThinking` 换成三档 `thinkingMode`（已有后者就不动）。 */
+function migrateConfig(config: Record<string, unknown>): Record<string, unknown> {
+	if (typeof config["collapsedThinking"] !== "boolean" || config["thinkingMode"] !== undefined) {
+		return config;
+	}
+	return { ...config, thinkingMode: config["collapsedThinking"] ? "line1" : "hidden" };
+}
+
+/**
+ * 合并写入配置文件（保留其它已知字段，比如 borderHex）。
  * 成功返回 undefined，失败返回错误信息（不抛，免得把命令打断）。
  */
 function writeConfig(patch: Record<string, unknown>): string | undefined {
 	try {
 		const target = configPath();
 		mkdirSync(dirname(target), { recursive: true });
-		const merged = { ...readConfig(), ...patch };
+		const merged = keepKnownKeys(migrateConfig({ ...readConfig(), ...patch }));
 		writeFileSync(target, `${JSON.stringify(merged, null, 2)}\n`, "utf8");
 		return undefined;
 	} catch (error) {
 		return error instanceof Error ? error.message : String(error);
+	}
+}
+
+// 载入时顺手做一次迁移 / 清理：老配置里的 collapsedThinking → thinkingMode，
+// 已下线的键（outputTint 等）直接删掉。只有真的需要改才写盘。
+{
+	const config = readConfig();
+	if (JSON.stringify(keepKnownKeys(migrateConfig(config))) !== JSON.stringify(config)) {
+		writeConfig({});
 	}
 }
 
@@ -306,40 +338,6 @@ export function readSavedPromptGlyph(): PromptGlyph | undefined {
 /** 写入提示符（菜单里的 Prompt glyph 改的就是它）。 */
 export function savePromptGlyph(glyph: PromptGlyph): string | undefined {
 	return writeConfig({ promptGlyph: glyph });
-}
-
-// ─────────────────────── 输出染色（markdown 跟随边框色） ───────────────────────
-
-/**
- * 「输出染色」开关：
- *   true   助理消息的 markdown 强调色 / 正文往 borderHex 上靠（见 tint.ts）；
- *   false  保持 pi 原生配色。
- * 默认值在 index.ts 的 OUTPUT_TINT_DEFAULT，这里只管读写配置。
- */
-export function readSavedOutputTint(): boolean | undefined {
-	const value = readConfig().outputTint;
-	if (typeof value === "boolean") return value;
-	// 手写配置容错："on" / "off" / "true" / "false" 都认。
-	if (typeof value === "string") {
-		switch (value.trim().toLowerCase()) {
-			case "on":
-			case "true":
-			case "yes":
-			case "1":
-				return true;
-			case "off":
-			case "false":
-			case "no":
-			case "0":
-				return false;
-		}
-	}
-	return undefined;
-}
-
-/** 写入输出染色开关（菜单里的 Output tint 改的就是它）。 */
-export function saveOutputTint(enabled: boolean): string | undefined {
-	return writeConfig({ outputTint: enabled });
 }
 
 // ─────────────────────── 状态栏 TPS（tok/s）开关 ───────────────────────

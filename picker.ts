@@ -11,7 +11,6 @@
  * DragonMenu 用 pi-tui 的 SettingsList 搭一个设置页，每一项都能用
  * 空格 / 回车「就地」调节，菜单不关：
  *   - Border color        → 在 goku / vegeta / piccolo 之间循环；
- *   - Output tint         → 输出染色 + Claude 排版 on / off（markdown 跟着边框色，见 tint.ts）；
  *   - Frame style         → 在 rounded（圆角框）/ lines（只剩上下横线）之间循环；
  *   - Collapsed thinking  → 在 1 line / 2 lines / hidden 之间循环；
  *   - Prompt glyph        → 在 hidden / `>` / `_` 之间循环（输入框行首提示符）；
@@ -56,8 +55,6 @@ export interface DragonMenuOptions {
 	colors: DragonColorOption[];
 	/** 当前配色对应的展示名（对不上任何一个时循环会从第一个开始）。 */
 	colorValue: string;
-	/** 输出染色是否开启（markdown 跟随边框色）。 */
-	outputTint: boolean;
 	/** 边框当前的样式（圆角 / 横线）。 */
 	frameStyle: FrameStyle;
 	/** 输入框行首当前的提示符。 */
@@ -66,8 +63,6 @@ export interface DragonMenuOptions {
 	thinkingMode: ThinkingMode;
 	/** 循环到某个配色后回调（传 key），菜单保持打开。 */
 	onColor: (key: string) => void;
-	/** 切换输出染色开关后回调，菜单保持打开。 */
-	onOutputTint: (enabled: boolean) => void;
 	/** 切换边框样式后回调，菜单保持打开。 */
 	onFrameStyle: (style: FrameStyle) => void;
 	/** 把提示符切到某个值后回调，菜单保持打开。 */
@@ -94,8 +89,9 @@ export class DragonMenu implements Component, Focusable {
 		// SettingsList 用 values.indexOf(currentValue) 定位，所以 values 得和右侧显示的文字一致。
 		const colorLabels = options.colors.map((c) => c.label);
 		const byLabel = new Map(options.colors.map((c) => [c.label, c.key]));
-		const tintLabels = ["on", "off"];
-		const tintByLabel = new Map([
+		// on / off 这类布尔项：菜单右侧显示的文字 ↔ 布尔值。
+		const onOffLabels = ["on", "off"];
+		const onOffByLabel = new Map([
 			["on", true],
 			["off", false],
 		]);
@@ -126,14 +122,6 @@ export class DragonMenu implements Component, Focusable {
 				description: "Editor / modal border color. Space or Enter cycles it.",
 				currentValue: options.colorValue,
 				values: colorLabels,
-			},
-			{
-				id: "tint",
-				label: "Output tint",
-				description:
-					"Switch assistant markdown to a compact layout (bold headings without `#`, no code fences or indent, `•` bullets, non-italic quotes) and tint it toward the border color: links, inline code, bullets, quotes, rules, plus a faint body wash. Syntax highlighting stays native.",
-				currentValue: options.outputTint ? "on" : "off",
-				values: tintLabels,
 			},
 			{
 				id: "frame",
@@ -169,7 +157,7 @@ export class DragonMenu implements Component, Focusable {
 				description:
 					"tok/s in the status bar: live while streaming, session average when idle. `off` hides the line entirely.",
 				currentValue: options.tps ? "on" : "off",
-				values: tintLabels,
+				values: onOffLabels,
 			});
 		}
 
@@ -181,11 +169,6 @@ export class DragonMenu implements Component, Focusable {
 				if (id === "color") {
 					const key = byLabel.get(newValue);
 					if (key !== undefined) options.onColor(key);
-					return;
-				}
-				if (id === "tint") {
-					const enabled = tintByLabel.get(newValue);
-					if (enabled !== undefined) options.onOutputTint(enabled);
 					return;
 				}
 				if (id === "frame") {
@@ -204,7 +187,7 @@ export class DragonMenu implements Component, Focusable {
 					return;
 				}
 				if (id === "tps") {
-					const enabled = tintByLabel.get(newValue);
+					const enabled = onOffByLabel.get(newValue);
 					if (enabled !== undefined) options.onTps?.(enabled);
 				}
 			},

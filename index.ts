@@ -27,17 +27,10 @@
  * 第一行行首画 `>` 或 `_`（默认隐藏），续行缩进按它的宽度自动对齐。
  * 在 /dragon 菜单里（Prompt glyph）切 / 关掉，同样写配置、重启仍生效。
  *
- * 输出染色（Output tint）：
- * /dragon 菜单里的开关（默认 off）。打开后助理消息的 markdown 同时做两件事：
- *   1. 强调色与正文往边框色上靠，算法与 tint-preview.html / claude-md-preview.html 一致（见 tint.ts）；
- *   2. 换成 Claude 风排版：标题加粗无 #、h1 无下划线、代码块无围栏无缩进、列表 •、
- *      引用不斜体。关掉整体退回 pi 原生排版与配色。
- * 标题（mdHeading）例外：不跟边框色走，固定白（暗色主题）/ 黑（亮色主题），
- * 见 tint-heading-preview.html 与 tint.ts 的 HEADING_FIXED。
- *
  * 安装方式（二选一）：
  *   1. package 方式：pi install /绝对路径/pi-dragon-tui（或 pi install git:github.com/xxx/pi-dragon-tui）
- *   2. 手拷方式：把 index.ts 与 rounded-frame.ts 一起放进 ~/.pi/agent/extensions/
+ *   2. 手拷方式：把本目录下的 index.ts / palette.ts / picker.ts / rounded-frame.ts
+ *      一起放进 ~/.pi/agent/extensions/
  * 生效方式：重启 pi（首次新增文件），之后改动可用 /reload
  */
 
@@ -59,24 +52,16 @@ import type {
 import { installRoundedCustom, type RoundedDialogsConfig } from "./rounded-frame.ts";
 import { DragonMenu } from "./picker.ts";
 import {
-	applyOutputTint,
-	clearOutputTint,
-	hookOutputTintMarkdown,
-	refreshOutputTint,
-} from "./tint.ts";
-import {
 	FRAME_STYLE_LABELS,
 	PALETTES,
 	PROMPT_GLYPH_LABELS,
 	readSavedFrameStyle,
 	readSavedHex,
-	readSavedOutputTint,
 	readSavedPromptGlyph,
 	readSavedThinkingMode,
 	readSavedTps,
 	saveFrameStyle,
 	saveHex,
-	saveOutputTint,
 	savePromptGlyph,
 	saveThinkingMode,
 	saveTps,
@@ -93,14 +78,6 @@ import {
  * 只是默认值：`/dragon` 菜单保存过选择时会被它覆盖（见 palette.ts）。
  */
 const BORDER_HEX = "#f0c674";
-
-/**
- * 输出染色默认开关。true = 助理消息的 markdown 跟着边框色走（并换 Claude 排版）；
- * false = pi 原生配色与排版。
- * 默认关闭：保持 pi 原生观感，想要染色在 /dragon 菜单里手动打开。
- * 只是默认值：/dragon 菜单里的 Output tint 保存过选择时以存的为准。
- */
-const OUTPUT_TINT_DEFAULT = false;
 
 /**
  * working 指示器（spinner + "Working" 文案）的颜色，6 位 hex。
@@ -908,8 +885,6 @@ function patchContainerAddChild(tui: unknown): void {
 	proto["addChild"] = function (this: unknown, component: unknown): unknown {
 		try {
 			hookAssistantComponent(component);
-			// Markdown 的正文染色要拿到运行时的 prototype（bundle 里的类身份对不上）。
-			hookOutputTintMarkdown(component);
 		} catch {
 			// 静默
 		}
@@ -979,8 +954,6 @@ function hookExistingComponents(root: unknown): void {
 		seen.add(node);
 		try {
 			hookAssistantComponent(node);
-			// /reload 时历史消息的 Markdown 已经 addChild 完了，这里补上 prototype patch。
-			hookOutputTintMarkdown(node);
 		} catch {
 			// 静默
 		}
@@ -1008,44 +981,16 @@ export default function (pi: ExtensionAPI) {
 	const border = new BorderColor(readSavedHex() ?? BORDER_HEX);
 	// 当前边框样式：默认 FRAME_STYLE_DEFAULT（圆角），被 /dragon 菜单记住的选择覆盖。
 	let frameStyle: FrameStyle = readSavedFrameStyle() ?? FRAME_STYLE_DEFAULT;
-	// 输出染色开关：默认 OUTPUT_TINT_DEFAULT（关），被 /dragon 菜单记住的选择覆盖。
-	let outputTint = readSavedOutputTint() ?? OUTPUT_TINT_DEFAULT;
 	// 留着给 /dragon 换色后主动重绘，不然要等下一次按键才看到新颜色。
 	let currentTui: TUI | undefined;
 	// 同上：换色后按新颜色重画状态栏里的 TPS（TPS 那一段初始化时赋值）。
 	let repaintTpsStatus: ((ctx: ExtensionContext) => void) | undefined;
 
-	/**
-	 * 把「输出染色」当前状态同步到主题：
-	 *   开 → 按 border.hex 重算染色表；关 → 清掉状态、退回原生配色。
-	 * 然后让已渲染的 Markdown 丢掉缓存行重画（只 requestRender 不够）。
-	 */
-	const syncOutputTint = (ctx: ExtensionContext): void => {
-		if (outputTint) applyOutputTint(ctx.ui.theme, border.hex);
-		else clearOutputTint();
-		refreshOutputTint(currentTui);
-	};
-
-	/** 应用输出染色开关：改内存 → 重绘 → 落盘。 */
-	const applyOutputTintSetting = (enabled: boolean, ctx: ExtensionContext): void => {
-		outputTint = enabled;
-		syncOutputTint(ctx);
-
-		const err = saveOutputTint(enabled);
-		const label = enabled ? "on" : "off";
-		ctx.ui.notify(
-			err
-				? `Output tint → ${label}, but saving the config failed: ${err}`
-				: `Output tint → ${label} (saved)`,
-			err ? "warning" : "info",
-		);
-	};
-
 	/** 应用配色：改内存 → 重绘 → 落盘。 */
 	const applyColor = (hex: string, label: string, ctx: ExtensionContext): void => {
 		border.setHex(hex);
-		// 染色读的是 border.hex，换色后按新色重算；关掉时这步只负责重绘。
-		syncOutputTint(ctx);
+		// 只让当前这一帧重画：边框 / 提示符 / spinner 立刻换色。
+		currentTui?.requestRender(true);
 		repaintTpsStatus?.(ctx);
 
 		const err = saveHex(hex);
@@ -1097,11 +1042,11 @@ export default function (pi: ExtensionAPI) {
 		return { err, components, blocks: store.blocksHandled ?? 0 };
 	};
 
-	// ── /dragon：设置菜单（配色 / 输出染色 / 边框样式 / 折叠思考 / 输入框提示符）。
+	// ── /dragon：设置菜单（配色 / 边框样式 / 折叠思考 / 输入框提示符）。
 	//    旧的 /dragon <后缀> 子命令已全部取消：带任何参数都只打开菜单，不提示。 ──
 	pi.registerCommand("dragon", {
 		description:
-			"Dragon TUI settings: border color, output tint, frame style, collapsed thinking, prompt glyph, TPS",
+			"Dragon TUI settings: border color, frame style, collapsed thinking, prompt glyph, TPS",
 		handler: async (_args, ctx) => {
 			// 走 ctx.ui.custom() 而不是 ctx.ui.select()：内置 select 不经过 custom()，
 			// 套不上圆角框（见 picker.ts 顶部注释）。
@@ -1118,7 +1063,6 @@ export default function (pi: ExtensionAPI) {
 								key: p.key,
 								label: `${p.key} · ${p.en}`,
 							})),
-							outputTint,
 							frameStyle,
 							promptGlyph,
 							thinkingMode: thinkingStore().mode ?? THINKING_MODE_DEFAULT,
@@ -1134,9 +1078,6 @@ export default function (pi: ExtensionAPI) {
 								if (target) {
 									applyColor(target.hex, `${target.key} · ${target.en}`, ctx);
 								}
-							},
-							onOutputTint: (enabled) => {
-								applyOutputTintSetting(enabled, ctx);
 							},
 							onFrameStyle: (style) => {
 								applyFrameStyle(style, ctx);
@@ -1333,9 +1274,5 @@ export default function (pi: ExtensionAPI) {
 				() => frameStyle,
 			);
 		});
-
-		// 输出染色：按当前主题 / 配色重算（开关关掉就清掉，退回原生配色）。
-		// 放在编辑器装好之后：这时 currentTui 已就位，Markdown 的 prototype 也已被 hook。
-		syncOutputTint(ctx);
 	});
 }

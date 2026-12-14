@@ -1,7 +1,7 @@
 {
 	"name": "pi-dragon-tui",
-	"version": "0.2.6",
-	"description": "Dragon Ball / Namek-flavored pi extension: rounded or flat editor frame, framed modals, Namekian working spinner, a tok/s stat, and markdown output tinted to match.",
+	"version": "0.2.7",
+	"description": "Dragon Ball / Namek-flavored pi extension: rounded or flat editor frame, framed modals, Namekian working spinner, a tok/s stat, and switchable accent palettes.",
 	"type": "module",
 	"license": "MIT",
 	"repository": {
@@ -19,7 +19,6 @@
 		"palette.ts",
 		"picker.ts",
 		"rounded-frame.ts",
-		"tint.ts",
 		"assets"
 	],
 	"pi": {
