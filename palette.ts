@@ -340,36 +340,57 @@ export function savePromptGlyph(glyph: PromptGlyph): string | undefined {
 	return writeConfig({ promptGlyph: glyph });
 }
 
-// ─────────────────────── 状态栏 TPS（tok/s）开关 ───────────────────────
+// ─────────────────────── TPS 显示方式（off / status / corner） ───────────────────────
 
 /**
- * 「TPS」开关：
- *   true   底部状态栏显示生成速度（流式实时 / 停下显示会话平均）；
- *   false  完全不显示（默认）。
+ * 「TPS」显示方式：
+ *   "off"     完全不显示（默认）；
+ *   "status"  底部状态栏显示 `48.2 tok/s`（流式实时 / 停下显示会话平均）；
+ *   "corner"  输入框顶边框右上角显示 `48.2 tps`（状态栏不再占一行）。
  * 默认值在 index.ts 的 TPS_DEFAULT，这里只管读写配置。
  */
-export function readSavedTps(): boolean | undefined {
+export type TpsMode = "off" | "status" | "corner";
+
+/** 固定的菜单循环顺序。 */
+export const TPS_MODES: readonly TpsMode[] = ["off", "status", "corner"];
+
+/** 菜单右侧 / 通知里显示的文案。 */
+export const TPS_MODE_LABELS: Record<TpsMode, string> = {
+	off: "off",
+	status: "status",
+	corner: "corner",
+};
+
+export function readSavedTps(): TpsMode | undefined {
 	const value = readConfig().tps;
-	if (typeof value === "boolean") return value;
-	// 手写配置容错："on" / "off" / "true" / "false" 都认。
+	if (typeof value === "boolean") return value ? "status" : "off";
+	// 手写配置容错：老版本布尔文案 / 新三档名都认。
 	if (typeof value === "string") {
 		switch (value.trim().toLowerCase()) {
 			case "on":
 			case "true":
 			case "yes":
 			case "1":
-				return true;
+			case "status":
+			case "bar":
+			case "statusbar":
+				return "status";
 			case "off":
 			case "false":
 			case "no":
 			case "0":
-				return false;
+				return "off";
+			case "corner":
+			case "input":
+			case "box":
+			case "tps":
+				return "corner";
 		}
 	}
 	return undefined;
 }
 
-/** 写入 TPS 开关（菜单里的 TPS 改的就是它）。 */
-export function saveTps(enabled: boolean): string | undefined {
-	return writeConfig({ tps: enabled });
+/** 写入 TPS 显示方式（菜单里的 TPS 改的就是它）。 */
+export function saveTps(mode: TpsMode): string | undefined {
+	return writeConfig({ tps: mode });
 }

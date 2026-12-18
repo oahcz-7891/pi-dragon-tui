@@ -41,7 +41,13 @@ import {
 	type KeybindingsManager,
 	type Theme,
 } from "@earendil-works/pi-coding-agent";
-import { sliceByColumn, visibleWidth } from "@earendil-works/pi-tui";
+import {
+	foregroundAnsi,
+	mixColors,
+	parseColor,
+	sliceByColumn,
+	visibleWidth,
+} from "@earendil-works/pi-tui";
 import type {
 	Component,
 	EditorTheme,
@@ -65,9 +71,11 @@ import {
 	savePromptGlyph,
 	saveThinkingMode,
 	saveTps,
+	TPS_MODE_LABELS,
 	type FrameStyle,
 	type PromptGlyph,
 	type ThinkingMode,
+	type TpsMode,
 } from "./palette.ts";
 
 // ─────────────────────────────── 配置 ───────────────────────────────
@@ -129,24 +137,39 @@ const WORKING_SUFFIX = "…";
  * 整个会话的平均值（累计 tokens ÷ 累计生成时间）。数值整段会话都不消失，
  * 只有 session_start（新会话 / 切会话）才清空。不想要就设 TPS_ENABLED = false。
  *
- * 显示成一行主题色文字：`48.2 tok/s`（用边框那套配色 border.paint，
- * 跟 /dragon 换色联动）。它走 ctx.ui.setStatus()，
- * 占状态栏扩展状态那一行，不会改动原生 footer。
+ * 显示成一行主题色文字（用边框那套配色 border.paint，跟 /dragon 换色联动）：
+ *   "status"  `48.2 tok/s` —— 走 ctx.ui.setStatus()，占状态栏扩展状态那一行；
+ *   "corner"  `48.2 tps`   —— 画在输入框顶边框右上角，状态栏不占行。
+ *   "off"     整项隐藏。
+ * 不会改动原生 footer。
  *
- * 显示与否由 /dragon 菜单里的 TPS 项控制（默认隐藏，见 TPS_DEFAULT）。
+ * 显示方式由 /dragon 菜单里的 TPS 项控制（默认隐藏，见 TPS_DEFAULT）。
  */
 const TPS_ENABLED = true;
 /**
- * 状态栏默认是否显示 TPS。默认 false = 隐藏，
- * 想要就在 /dragon 菜单里打开（写配置、重启仍生效）。
+ * TPS 默认显示方式。默认 "off" = 隐藏，
+ * 想要就在 /dragon 菜单里切（off / status / corner，写配置、重启仍生效）。
  * TPS_ENABLED = false 时整项从菜单里消失，连统计都不做。
  */
-const TPS_DEFAULT = false;
-/** 数字前后的文案；默认只有 ` tok/s`，想要前缀（比如 ⚡）就填这里。 */
-const TPS_PREFIX = "";
-const TPS_SUFFIX = " tok/s";
+const TPS_DEFAULT: TpsMode = "off";
+/** 数字前后的文案；现在是 `⚡` 紧贴数字，想清空就改成空串。 */
+const TPS_PREFIX = "⚡";
+/** 底部状态栏的文案后缀（status 档）：紧贴数字，不加空格。 */
+const TPS_SUFFIX = "tok/s";
+/** 输入框顶边框右上角的文案后缀（corner 档）：数字和 tps 之间留一个空格。 */
+const TPS_SUFFIX_CORNER = " tps";
 /** 实时刷新节流（毫秒）：delta 来得太密，没必要每个 token 都重绘一次。 */
 const TPS_REFRESH_MS = 250;
+/**
+ * 右上角 corner 档在 agent loop 期间的流光彩带（取自 pi /login 里 Radius 选项的
+ * radiusShimmer）：四个 Radius logo 色，每 4 个字符一段，10 字符/秒自左向右流过。
+ * 从 agent_start 一直流到 agent_end，停下后切回静态边框色。
+ */
+const RADIUS_COLORS = ["#4d9abf", "#83ccd2", "#f1be57", "#f09082"].map((hex) => parseColor(hex));
+const RADIUS_CHARS_PER_COLOR = 4;
+const RADIUS_CHARS_PER_SECOND = 10;
+/** 流光重绘间隔（毫秒）。 */
+const RADIUS_FRAME_MS = 50;
 /** 小于这个秒数不报数值，避开刚开头几毫秒的采样抖动。 */
 const TPS_MIN_SECONDS = 0.25;
 /** ctx.ui.setStatus 用的 key，同 key 覆盖、传 undefined 清空。 */
@@ -324,6 +347,39 @@ type AssistantMessageLike = {
 	content?: ReadonlyArray<{ type?: string; text?: string; thinking?: string }>;
 };
 
+/** 给 text 逐字符上 Radius 流光色；elapsedMs = 已经流动的毫秒数。 */
+function radiusShimmer(text: string, elapsedMs: number, mode: ColorMode): string {
+	const cycle = RADIUS_COLORS.length * RADIUS_CHARS_PER_COLOR;
+	const offset = (elapsedMs / 1000) * RADIUS_CHARS_PER_SECOND;
+	let result = "";
+	let index = 0;
+	for (const char of text) {
+		const position = (((index - offset) % cycle) + cycle) % cycle;
+		const band = Math.floor(position / RADIUS_CHARS_PER_COLOR);
+		const t = position / RADIUS_CHARS_PER_COLOR - band;
+		// Smoothstep 混色，跟 pi 的 radiusShimmer 一致。
+		const amount = t * t * (3 - 2 * t);
+		const from = RADIUS_COLORS[band]!;
+		const to = RADIUS_COLORS[(band + 1) % RADIUS_COLORS.length]!;
+		result += foregroundAnsi(mixColors(from, to, amount, "srgb"), mode) + char;
+		index++;
+	}
+	return `${result}\x1b[39m`;
+}
+
+/**
+ * 右上角 TPS 文案的实际显示宽度：pi-tui 的 visibleWidth 把 ⚡(U+26A1) 当 2 列，
+ * 但 Maple Mono 这类终端字体把它画成 1 列。这里把 ⚡ 按 1 列算，
+ * 让圆角右角和下边框对齐。
+ */
+function cornerTextWidth(text: string): number {
+	let width = 0;
+	for (const char of text) {
+		width += char === "⚡" ? 1 : visibleWidth(char);
+	}
+	return width;
+}
+
 /** 生成速度保留一位小数；上到三位数（100+）就取整，省得数字乱跳。 */
 function formatTps(value: number): string {
 	if (!Number.isFinite(value) || value <= 0) return "0.0";
@@ -360,6 +416,10 @@ class FixedBorderEditor extends CustomEditor {
 	private readonly mode: ColorMode;
 	/** 每次渲染都重新取一次，/dragon 菜单切完下一帧就生效。 */
 	private readonly frameStyle: () => FrameStyle;
+	/** 右上角 TPS 文字（未着色）；undefined = 不显示。每次渲染取一次。 */
+	private readonly cornerTps: () => string | undefined;
+	/** 右上角 TPS 的 Radius 流光：返回已流动毫秒数；undefined = 不流动，用边框色。 */
+	private readonly cornerShimmer: () => number | undefined;
 
 	constructor(
 		tui: TUI,
@@ -368,12 +428,16 @@ class FixedBorderEditor extends CustomEditor {
 		colorFn: ColorFn,
 		mode: ColorMode,
 		frameStyle: () => FrameStyle,
+		cornerTps: () => string | undefined,
+		cornerShimmer: () => number | undefined,
 	) {
 		// embedWorkingStatus: true → working 指示器渲染在顶边框内，
 		// 并用 borderColor 给 spinner 与文案上色（即与边框同色）。
 		super(tui, theme, keybindings, { embedWorkingStatus: true });
 		this.mode = mode;
 		this.frameStyle = frameStyle;
+		this.cornerTps = cornerTps;
+		this.cornerShimmer = cornerShimmer;
 
 		// pi 会在思考等级 / bash 模式 / 主题变化时覆写 borderColor，
 		// 用访问器把它锁死，外部赋值一律忽略。
@@ -397,22 +461,29 @@ class FixedBorderEditor extends CustomEditor {
 	 * 行数计算都不用改。
 	 */
 	override render(width: number): string[] {
-		const safeWidth = Math.floor(width);
+		// ⚡ 这类被 pi-tui 按 2 列量、实际字体只画 1 列的字符：整行物理宽度少 1 列抵消，
+		// 这样 pi-tui 量出的行宽仍等于终端宽度，右上角 ╮ 不会被裁掉；
+		// 所有框线一起缩 1 列，上下左右仍然对齐。
+		const cornerLabel = this.cornerTps();
+		const overcount = cornerLabel
+			? Math.max(0, visibleWidth(cornerLabel) - cornerTextWidth(cornerLabel))
+			: 0;
+		const safeWidth = Math.max(1, Math.floor(width) - overcount);
 		const pw = promptWidth();
 		// 只有 rounded 才描左右 │；line 只影响顶/底横线。
 		// 太窄画不下左右边框就退回基类；但这样内容仍会被缩窄，只是不补 │。
 		const framed = this.frameStyle() === "rounded" && safeWidth >= 4 + pw;
 
-		// 既不加提示符也不描边 → 完全保持基类行为。
+		// 既不加提示符也不描边 → 完全保持基类行为；右上角 TPS 仍要叠上去。
 		if (!framed && pw === 0) {
-			return super.render(width);
+			return this.decorateTop(super.render(safeWidth), safeWidth, false);
 		}
 
 		// 提示符和左右 │ 都算在总宽里，交给基类的宽度要相应减少，
 		// 否则文字换行宽度会比实际可用空间多几列。
 		const inner = safeWidth - pw - (framed ? 2 : 0);
 		if (inner < 1) {
-			return super.render(width);
+			return super.render(safeWidth);
 		}
 
 		const lines = super.render(inner);
@@ -469,7 +540,35 @@ class FixedBorderEditor extends CustomEditor {
 			out.push(listIndent + lines[i]!);
 		}
 
-		return out;
+		return this.decorateTop(out, safeWidth, framed);
+	}
+
+	/**
+	 * 把 TPS 文字叠在顶边框右上角：切掉那一截横线换成文字，总宽不变。
+	 * 不紧贴最右，文字后留两格横线：
+	 *   圆角   `╭──── 48.2 tps ──╮`
+	 *   无圆角 `──── 48.2 tps ──`
+	 */
+	private decorateTop(
+		lines: string[],
+		width: number,
+		framed: boolean,
+	): string[] {
+		if (lines.length === 0) return lines;
+		const text = this.cornerTps();
+		if (!text) return lines;
+		const labelWidth = cornerTextWidth(text);
+		// 圆角：前缀 + " " + 文字 + " " + "──" + ╮；无圆角：前缀 + " " + 文字 + " " + "──"。
+		const trail = framed ? ` ──╮` : " ──";
+		const suffixWidth = labelWidth + visibleWidth(trail) + 1;
+		// 太窄放不下就放弃，别把边框挤坏。
+		if (width < suffixWidth + 6) return lines;
+		const prefix = sliceByColumn(lines[0]!, 0, width - suffixWidth);
+		const elapsed = this.cornerShimmer();
+		const painted =
+			elapsed === undefined ? this.borderColor(text) : radiusShimmer(text, elapsed, this.mode);
+		lines[0] = prefix + this.borderColor(" ") + painted + this.borderColor(trail);
+		return lines;
 	}
 
 	/**
@@ -1069,8 +1168,8 @@ export default function (pi: ExtensionAPI) {
 							// TPS_ENABLED = false 时整项不出现（不传 = 菜单里没有这一行）。
 							...(TPS_ENABLED
 								? {
-									tps: tpsEnabled,
-									onTps: (enabled: boolean) => applyTpsSetting(enabled, ctx),
+									tps: tpsMode,
+									onTps: (mode: TpsMode) => applyTpsSetting(mode, ctx),
 								}
 								: {}),
 							onColor: (key) => {
@@ -1127,10 +1226,12 @@ export default function (pi: ExtensionAPI) {
 	// 走 ctx.ui.setStatus()，占扩展状态那一行；原生 footer 的 ↑↓ 统计行不动。
 	// 颜色跟边框同一个源（border.paint），所以 /dragon 换色后这里跟着变。
 
-	// 菜单开关：存过以存的为准，否则 TPS_DEFAULT（默认隐藏）。
-	let tpsEnabled = readSavedTps() ?? TPS_DEFAULT;
+	// 菜单选中的显示方式：存过以存的为准，否则 TPS_DEFAULT（默认隐藏）。
+	let tpsMode: TpsMode = readSavedTps() ?? TPS_DEFAULT;
 	/** 真的要算 / 显示吗：编译期总闸 × 菜单开关。 */
-	const tpsOn = (): boolean => TPS_ENABLED && tpsEnabled;
+	const tpsOn = (): boolean => TPS_ENABLED && tpsMode !== "off";
+	/** corner 档：画在输入框顶边框右上角，状态栏不占行。 */
+	const tpsCorner = (): boolean => tpsMode === "corner";
 
 	let tpsStartMs: number | undefined;
 	let tpsLastRenderMs = 0;
@@ -1140,16 +1241,48 @@ export default function (pi: ExtensionAPI) {
 	let tpsSumTokens = 0;
 	let tpsSumSeconds = 0;
 
-	const tpsText = (value: number): string => `${TPS_PREFIX}${formatTps(value)}${TPS_SUFFIX}`;
+	// Agent loop 期间（含等模型 / 等工具）右上角持续流光；agent_end 后再停。
+	let agentLoopActive = false;
+	let tpsShimmerStart: number | undefined;
+	let tpsShimmerTimer: ReturnType<typeof setInterval> | undefined;
+
+	const stopTpsShimmer = (): void => {
+		if (tpsShimmerTimer !== undefined) {
+			clearInterval(tpsShimmerTimer);
+			tpsShimmerTimer = undefined;
+		}
+		tpsShimmerStart = undefined;
+	};
+
+	const startTpsShimmer = (): void => {
+		if (tpsShimmerTimer !== undefined) return;
+		tpsShimmerStart = Date.now();
+		tpsShimmerTimer = setInterval(() => currentTui?.requestRender(true), RADIUS_FRAME_MS);
+		tpsShimmerTimer.unref?.();
+	};
+
+	const tpsText = (value: number): string =>
+		`${TPS_PREFIX}${formatTps(value)}${tpsCorner() ? TPS_SUFFIX_CORNER : TPS_SUFFIX}`;
 
 	const writeTps = (ctx: ExtensionContext, value: number | undefined): void => {
 		tpsShownValue = value;
+		if (tpsCorner()) {
+			// 右上角模式：状态栏那行让位，触发热重绘让编辑器重新取数。
+			ctx.ui.setStatus(TPS_KEY, undefined);
+			currentTui?.requestRender(true);
+			return;
+		}
 		ctx.ui.setStatus(TPS_KEY, value === undefined ? undefined : border.paint(tpsText(value)));
 	};
 
 	// 换配色后重画 TPS，否则那一行要等到下一条消息才变色。
 	repaintTpsStatus = (ctx) => {
 		if (!tpsOn() || tpsShownValue === undefined) return;
+		if (tpsCorner()) {
+			// 编辑器每帧用 borderColor（同一个可变着色器）重新着色。
+			currentTui?.requestRender(true);
+			return;
+		}
 		ctx.ui.setStatus(TPS_KEY, border.paint(tpsText(tpsShownValue)));
 	};
 
@@ -1160,26 +1293,44 @@ export default function (pi: ExtensionAPI) {
 	};
 
 	/**
-	 * 应用 TPS 开关：改内存 → 立即重画 / 清空状态栏 → 落盘。
-	 * 切到 on 时，本会话已有累计就马上显示平均值，否则等下个 token。
+	 * 应用 TPS 显示方式：改内存 → 立即重画 / 清空状态栏 → 落盘。
+	 * 切到 status / corner 时，本会话已有累计就马上显示平均值，否则等下个 token。
 	 */
-	const applyTpsSetting = (enabled: boolean, ctx: ExtensionContext): void => {
-		tpsEnabled = enabled;
+	const applyTpsSetting = (mode: TpsMode, ctx: ExtensionContext): void => {
+		tpsMode = mode;
+		stopTpsShimmer();
 		if (!tpsOn()) {
-			// 关掉：状态栏那一行立刻消失，但累计值留着，再打开还能用。
+			// 关掉：状态栏 / 右上角立刻消失，但累计值留着，再打开还能用。
+			tpsShownValue = undefined;
 			ctx.ui.setStatus(TPS_KEY, undefined);
+			currentTui?.requestRender(true);
+		} else if (tpsCorner()) {
+			ctx.ui.setStatus(TPS_KEY, undefined);
+			writeSessionAverage(ctx);
+			currentTui?.requestRender(true);
+			if (agentLoopActive) startTpsShimmer();
 		} else {
 			writeSessionAverage(ctx);
 			if (tpsShownValue !== undefined) repaintTpsStatus?.(ctx);
+			currentTui?.requestRender(true);
 		}
 
-		const err = saveTps(enabled);
-		const label = enabled ? "on" : "off";
+		const err = saveTps(mode);
+		const label = TPS_MODE_LABELS[mode];
 		ctx.ui.notify(
 			err ? `TPS → ${label}, but saving the config failed: ${err}` : `TPS → ${label} (saved)`,
 			err ? "warning" : "info",
 		);
 	};
+
+	// Agent loop 开始：右上角流光开始（整轮期间不停，包括等工具 / 等网络）。
+	pi.on("agent_start", () => {
+		agentLoopActive = true;
+		if (tpsOn() && tpsCorner()) {
+			startTpsShimmer();
+			currentTui?.requestRender(true);
+		}
+	});
 
 	// 新一轮只重置当条消息的计时、不清空显示：会话累计值保留（中途不消失），
 	// 首个 token 到了再重新计时；只有 session_start（新会话 / 切会话）才真正清掉。
@@ -1227,7 +1378,10 @@ export default function (pi: ExtensionAPI) {
 
 	// 整轮结束再确认一次平均值（中途 abort / 没有 message_end 时也保证对得上）。
 	pi.on("agent_end", (_event, ctx) => {
+		agentLoopActive = false;
+		stopTpsShimmer();
 		if (tpsOn()) writeSessionAverage(ctx);
+		if (tpsCorner()) currentTui?.requestRender(true);
 	});
 
 	pi.on("session_start", (_event, ctx) => {
@@ -1236,11 +1390,14 @@ export default function (pi: ExtensionAPI) {
 		}
 
 		// 新会话/切会话：清掉上一条会话遗留的 TPS 与会话累计。
+		agentLoopActive = false;
+		stopTpsShimmer();
 		if (tpsOn()) {
 			tpsSumTokens = 0;
 			tpsSumSeconds = 0;
 			writeTps(ctx, undefined);
 		} else {
+			tpsShownValue = undefined;
 			ctx.ui.setStatus(TPS_KEY, undefined);
 		}
 
@@ -1272,6 +1429,17 @@ export default function (pi: ExtensionAPI) {
 				border.paint,
 				mode,
 				() => frameStyle,
+				() =>
+					tpsOn() && tpsCorner() && tpsShownValue !== undefined
+						? tpsText(tpsShownValue)
+						: undefined,
+				() =>
+					tpsShimmerStart !== undefined &&
+					tpsOn() &&
+					tpsCorner() &&
+					tpsShownValue !== undefined
+						? Date.now() - tpsShimmerStart
+						: undefined,
 			);
 		});
 	});

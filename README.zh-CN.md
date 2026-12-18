@@ -21,7 +21,7 @@ pi install git:github.com/oahcz-7891/pi-dragon-tui
 - **配色** — 悟空金 `#f0c674` / 贝吉塔蓝 `#7d9ed4` / 比克绿 `#7fc95a`。`/dragon` 里实时切换；边框、spinner、TPS、提示符共用同一个色源，选择保存后重启仍生效。
 - **折叠思考** — 思考隐藏时，在 pi 的 `Thinking...` 下显示 `1 line` / `2 lines` / 不显示；展开状态不动。
 - **那美克星语加载词** — "Working" 轮换 `Purunga…` 等词，可按轮或定时切换。
-- **TPS** — 流式时显示实时 `48.2 tok/s`，结束后显示会话平均，颜色与边框一致；不计工具等待和首 token 延迟。默认隐藏，在 `/dragon` 里的 TPS 项打开。
+- **TPS** — 在 `/dragon` 的 TPS 项里三选一：`off`（隐藏）/ `status`（底部状态栏）/ `corner`（输入框右上角）。
 
 ## 命令
 
@@ -40,5 +40,5 @@ pi install git:github.com/oahcz-7891/pi-dragon-tui
 `index.ts` 顶部的常量：
 
 - **提示符** — `BORDER_HEX`、`PROMPT_LEAD`、`PROMPT_GLYPH_DEFAULT`、`FRAME_STYLE_DEFAULT`、`ROUNDED_ENABLED`。
-- **TPS** — `TPS_ENABLED`（编译期总闸）、`TPS_DEFAULT`、`TPS_PREFIX`、`TPS_SUFFIX`、`TPS_REFRESH_MS`。
+- **TPS** — `TPS_ENABLED`（编译期总闸）、`TPS_DEFAULT`、`TPS_PREFIX`、`TPS_SUFFIX`、`TPS_SUFFIX_CORNER`、`TPS_REFRESH_MS`。
 - **思考 / 加载词** — `THINKING_MODE_DEFAULT`、`THINKING_HINT`、`WORKING_WORDS`、`WORKING_ROTATE_MS`。

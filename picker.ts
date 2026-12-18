@@ -14,7 +14,7 @@
  *   - Frame style         → 在 rounded（圆角框）/ lines（只剩上下横线）之间循环；
  *   - Collapsed thinking  → 在 1 line / 2 lines / hidden 之间循环；
  *   - Prompt glyph        → 在 hidden / `>` / `_` 之间循环（输入框行首提示符）；
- *   - TPS                 → 状态栏 tok/s 统计 on / off（默认 off；TPS_ENABLED = false 时整项不出现）。
+ *   - TPS                 → 显示方式 off / status / corner（corner = 输入框右上角 `tps`；默认 off；TPS_ENABLED = false 时整项不出现）。
  * 上下键移动光标，Esc 关闭。
  *
  * 键盘导航复用 pi-tui 的 SettingsList，观感和内置弹框一致。
@@ -38,9 +38,12 @@ import {
 	PROMPT_GLYPH_LABELS,
 	THINKING_MODES,
 	THINKING_MODE_LABELS,
+	TPS_MODES,
+	TPS_MODE_LABELS,
 	type FrameStyle,
 	type PromptGlyph,
 	type ThinkingMode,
+	type TpsMode,
 } from "./palette.ts";
 
 /** 一个配色选项：key 是 `/dragon` 的主参数名，label 是菜单里的展示名。 */
@@ -69,10 +72,10 @@ export interface DragonMenuOptions {
 	onPromptGlyph: (glyph: PromptGlyph) => void;
 	/** 把思考显示方式切到某个值后回调，菜单保持打开。 */
 	onThinking: (mode: ThinkingMode) => void;
-	/** 状态栏是否显示 TPS；undefined = 不显示这一项（TPS_ENABLED = false）。 */
-	tps?: boolean;
-	/** 切换 TPS 开关后回调，菜单保持打开。 */
-	onTps?: (enabled: boolean) => void;
+	/** TPS 显示方式；undefined = 不显示这一项（TPS_ENABLED = false）。 */
+	tps?: TpsMode;
+	/** 切换 TPS 显示方式后回调，菜单保持打开。 */
+	onTps?: (mode: TpsMode) => void;
 }
 
 /**
@@ -89,12 +92,6 @@ export class DragonMenu implements Component, Focusable {
 		// SettingsList 用 values.indexOf(currentValue) 定位，所以 values 得和右侧显示的文字一致。
 		const colorLabels = options.colors.map((c) => c.label);
 		const byLabel = new Map(options.colors.map((c) => [c.label, c.key]));
-		// on / off 这类布尔项：菜单右侧显示的文字 ↔ 布尔值。
-		const onOffLabels = ["on", "off"];
-		const onOffByLabel = new Map([
-			["on", true],
-			["off", false],
-		]);
 		const frameLabels = FRAME_STYLES.map((style) => FRAME_STYLE_LABELS[style]);
 		const frameByLabel = new Map(
 			FRAME_STYLES.map((style) => [FRAME_STYLE_LABELS[style], style]),
@@ -106,6 +103,10 @@ export class DragonMenu implements Component, Focusable {
 		const promptLabels = PROMPT_GLYPHS.map((glyph) => PROMPT_GLYPH_LABELS[glyph]);
 		const promptByLabel = new Map(
 			PROMPT_GLYPHS.map((glyph) => [PROMPT_GLYPH_LABELS[glyph], glyph]),
+		);
+		const tpsLabels = TPS_MODES.map((mode) => TPS_MODE_LABELS[mode]);
+		const tpsByLabel = new Map(
+			TPS_MODES.map((mode) => [TPS_MODE_LABELS[mode], mode]),
 		);
 		// 配置里可能是老版本 / 手写的未知字形：SettingsList 的 currentValue 必须是字符串，
 		// 查不到标签就退回原值并补进 values，否则 render 时 truncateToWidth(undefined) 会崩。
@@ -149,15 +150,15 @@ export class DragonMenu implements Component, Focusable {
 			},
 		];
 
-		// TPS 项只在 TPS_ENABLED = true 时才出现；默认 off（状态栏隐藏）。
+		// TPS 项只在 TPS_ENABLED = true 时才出现；默认 off（完全隐藏）。
 		if (options.tps !== undefined) {
 			items.push({
 				id: "tps",
 				label: "TPS",
 				description:
-					"tok/s in the status bar: live while streaming, session average when idle. `off` hides the line entirely.",
-				currentValue: options.tps ? "on" : "off",
-				values: onOffLabels,
+					"Generation speed: `off`, `status` (bottom status bar, `48.2 tok/s`), or `corner` (top-right of the editor frame, `48.2 tps`). Live while streaming, session average when idle.",
+				currentValue: TPS_MODE_LABELS[options.tps],
+				values: tpsLabels,
 			});
 		}
 
@@ -187,8 +188,8 @@ export class DragonMenu implements Component, Focusable {
 					return;
 				}
 				if (id === "tps") {
-					const enabled = onOffByLabel.get(newValue);
-					if (enabled !== undefined) options.onTps?.(enabled);
+					const mode = tpsByLabel.get(newValue);
+					if (mode !== undefined) options.onTps?.(mode);
 				}
 			},
 			onClose,
