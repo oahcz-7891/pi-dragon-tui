@@ -152,7 +152,7 @@ const TPS_ENABLED = true;
  * TPS_ENABLED = false 时整项从菜单里消失，连统计都不做。
  */
 const TPS_DEFAULT: TpsMode = "off";
-/** 数字前后的文案；现在是 `⚡` 紧贴数字，想清空就改成空串。 */
+/** 数字前后的文案；现在是 `⚡` 紧贴数字。 */
 const TPS_PREFIX = "⚡";
 /** 底部状态栏的文案后缀（status 档）：紧贴数字，不加空格。 */
 const TPS_SUFFIX = "tok/s";
@@ -170,6 +170,8 @@ const RADIUS_CHARS_PER_COLOR = 4;
 const RADIUS_CHARS_PER_SECOND = 10;
 /** 流光重绘间隔（毫秒）。 */
 const RADIUS_FRAME_MS = 50;
+/** corner 档在 agent loop 期间是否启用 Radius 流光（false = 保持静态边框色）。 */
+const TPS_SHIMMER_ENABLED = false;
 /** 小于这个秒数不报数值，避开刚开头几毫秒的采样抖动。 */
 const TPS_MIN_SECONDS = 0.25;
 /** ctx.ui.setStatus 用的 key，同 key 覆盖、传 undefined 清空。 */
@@ -367,19 +369,6 @@ function radiusShimmer(text: string, elapsedMs: number, mode: ColorMode): string
 	return `${result}\x1b[39m`;
 }
 
-/**
- * 右上角 TPS 文案的实际显示宽度：pi-tui 的 visibleWidth 把 ⚡(U+26A1) 当 2 列，
- * 但 Maple Mono 这类终端字体把它画成 1 列。这里把 ⚡ 按 1 列算，
- * 让圆角右角和下边框对齐。
- */
-function cornerTextWidth(text: string): number {
-	let width = 0;
-	for (const char of text) {
-		width += char === "⚡" ? 1 : visibleWidth(char);
-	}
-	return width;
-}
-
 /** 生成速度保留一位小数；上到三位数（100+）就取整，省得数字乱跳。 */
 function formatTps(value: number): string {
 	if (!Number.isFinite(value) || value <= 0) return "0.0";
@@ -461,14 +450,7 @@ class FixedBorderEditor extends CustomEditor {
 	 * 行数计算都不用改。
 	 */
 	override render(width: number): string[] {
-		// ⚡ 这类被 pi-tui 按 2 列量、实际字体只画 1 列的字符：整行物理宽度少 1 列抵消，
-		// 这样 pi-tui 量出的行宽仍等于终端宽度，右上角 ╮ 不会被裁掉；
-		// 所有框线一起缩 1 列，上下左右仍然对齐。
-		const cornerLabel = this.cornerTps();
-		const overcount = cornerLabel
-			? Math.max(0, visibleWidth(cornerLabel) - cornerTextWidth(cornerLabel))
-			: 0;
-		const safeWidth = Math.max(1, Math.floor(width) - overcount);
+		const safeWidth = Math.max(1, Math.floor(width));
 		const pw = promptWidth();
 		// 只有 rounded 才描左右 │；line 只影响顶/底横线。
 		// 太窄画不下左右边框就退回基类；但这样内容仍会被缩窄，只是不补 │。
@@ -557,7 +539,7 @@ class FixedBorderEditor extends CustomEditor {
 		if (lines.length === 0) return lines;
 		const text = this.cornerTps();
 		if (!text) return lines;
-		const labelWidth = cornerTextWidth(text);
+		const labelWidth = visibleWidth(text);
 		// 圆角：前缀 + " " + 文字 + " " + "──" + ╮；无圆角：前缀 + " " + 文字 + " " + "──"。
 		const trail = framed ? ` ──╮` : " ──";
 		const suffixWidth = labelWidth + visibleWidth(trail) + 1;
@@ -1308,7 +1290,7 @@ export default function (pi: ExtensionAPI) {
 			ctx.ui.setStatus(TPS_KEY, undefined);
 			writeSessionAverage(ctx);
 			currentTui?.requestRender(true);
-			if (agentLoopActive) startTpsShimmer();
+			if (TPS_SHIMMER_ENABLED && agentLoopActive) startTpsShimmer();
 		} else {
 			writeSessionAverage(ctx);
 			if (tpsShownValue !== undefined) repaintTpsStatus?.(ctx);
@@ -1326,7 +1308,7 @@ export default function (pi: ExtensionAPI) {
 	// Agent loop 开始：右上角流光开始（整轮期间不停，包括等工具 / 等网络）。
 	pi.on("agent_start", () => {
 		agentLoopActive = true;
-		if (tpsOn() && tpsCorner()) {
+		if (TPS_SHIMMER_ENABLED && tpsOn() && tpsCorner()) {
 			startTpsShimmer();
 			currentTui?.requestRender(true);
 		}
@@ -1434,6 +1416,7 @@ export default function (pi: ExtensionAPI) {
 						? tpsText(tpsShownValue)
 						: undefined,
 				() =>
+					TPS_SHIMMER_ENABLED &&
 					tpsShimmerStart !== undefined &&
 					tpsOn() &&
 					tpsCorner() &&
