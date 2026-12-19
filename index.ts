@@ -152,8 +152,8 @@ const TPS_ENABLED = true;
  * TPS_ENABLED = false 时整项从菜单里消失，连统计都不做。
  */
 const TPS_DEFAULT: TpsMode = "off";
-/** 数字前后的文案；现在是 `⚡` 紧贴数字。 */
-const TPS_PREFIX = "⚡";
+/** 数字前后的文案；现在是空串（不显示前缀）。 */
+const TPS_PREFIX = "";
 /** 底部状态栏的文案后缀（status 档）：紧贴数字，不加空格。 */
 const TPS_SUFFIX = "tok/s";
 /** 输入框顶边框右上角的文案后缀（corner 档）：数字和 tps 之间留一个空格。 */
