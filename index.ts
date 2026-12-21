@@ -548,9 +548,21 @@ class FixedBorderEditor extends CustomEditor {
 		const prefix = sliceByColumn(lines[0]!, 0, width - suffixWidth);
 		const elapsed = this.cornerShimmer();
 		const painted =
-			elapsed === undefined ? this.borderColor(text) : radiusShimmer(text, elapsed, this.mode);
+			elapsed === undefined ? this.paintTpsText(text) : radiusShimmer(text, elapsed, this.mode);
 		lines[0] = prefix + this.borderColor(" ") + painted + this.borderColor(trail);
 		return lines;
+	}
+
+	/**
+	 * 数值加粗亮色、单位（" tps"）压暗，对齐 tps-corner-bars.html 的主次排版。
+	 * 流光开启时不走这里（整段流光本身已有层次）。
+	 */
+	private paintTpsText(text: string): string {
+		const sp = text.lastIndexOf(" ");
+		if (sp <= 0) return `\x1b[1m${this.borderColor(text)}\x1b[22m`;
+		const num = text.slice(0, sp);
+		const unit = text.slice(sp); // 含前导空格
+		return `\x1b[1m${this.borderColor(num)}\x1b[22m\x1b[2m${this.borderColor(unit)}\x1b[22m`;
 	}
 
 	/**
