@@ -81,11 +81,11 @@ import {
 // ─────────────────────────────── 配置 ───────────────────────────────
 
 /**
- * 默认边框颜色，6 位 hex。默认 = 悟空金 #f0c674。
+ * 默认边框颜色，6 位 hex。默认 = 贝吉塔蓝 #7d9ed4。
  *
  * 只是默认值：`/dragon` 菜单保存过选择时会被它覆盖（见 palette.ts）。
  */
-const BORDER_HEX = "#f0c674";
+const BORDER_HEX = "#7d9ed4";
 
 /**
  * working 指示器（spinner + "Working" 文案）的颜色，6 位 hex。
@@ -143,15 +143,15 @@ const WORKING_SUFFIX = "…";
  *   "off"     整项隐藏。
  * 不会改动原生 footer。
  *
- * 显示方式由 /dragon 菜单里的 TPS 项控制（默认隐藏，见 TPS_DEFAULT）。
+ * 显示方式由 /dragon 菜单里的 TPS 项控制（默认 corner，见 TPS_DEFAULT）。
  */
 const TPS_ENABLED = true;
 /**
- * TPS 默认显示方式。默认 "off" = 隐藏，
- * 想要就在 /dragon 菜单里切（off / status / corner，写配置、重启仍生效）。
+ * TPS 默认显示方式。默认 "corner" = 画在输入框顶边框右上角，
+ * 想要换就在 /dragon 菜单里切（off / status / corner，写配置、重启仍生效）。
  * TPS_ENABLED = false 时整项从菜单里消失，连统计都不做。
  */
-const TPS_DEFAULT: TpsMode = "off";
+const TPS_DEFAULT: TpsMode = "corner";
 /** 数字前后的文案；现在是空串（不显示前缀）。 */
 const TPS_PREFIX = "";
 /** 底部状态栏的文案后缀（status 档）：紧贴数字，不加空格。 */
@@ -1220,7 +1220,7 @@ export default function (pi: ExtensionAPI) {
 	// 走 ctx.ui.setStatus()，占扩展状态那一行；原生 footer 的 ↑↓ 统计行不动。
 	// 颜色跟边框同一个源（border.paint），所以 /dragon 换色后这里跟着变。
 
-	// 菜单选中的显示方式：存过以存的为准，否则 TPS_DEFAULT（默认隐藏）。
+	// 菜单选中的显示方式：存过以存的为准，否则 TPS_DEFAULT（默认 corner）。
 	let tpsMode: TpsMode = readSavedTps() ?? TPS_DEFAULT;
 	/** 真的要算 / 显示吗：编译期总闸 × 菜单开关。 */
 	const tpsOn = (): boolean => TPS_ENABLED && tpsMode !== "off";
